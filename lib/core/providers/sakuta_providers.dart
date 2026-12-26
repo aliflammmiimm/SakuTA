@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/models.dart';
 import '../database/sakuta_database.dart';
+import '../services/android_system_service.dart';
+import '../services/backup_service.dart';
 import '../services/export_service.dart';
 import '../services/home_widget_service.dart';
 import '../services/installed_apps_service.dart';
@@ -24,6 +26,7 @@ class SakutaAppState {
     required this.widgetShowCashButton,
     required this.widgetShowMascot,
     required this.notificationPermissionGranted,
+    this.batteryOptimizationIgnored = false,
     required this.activeCycle,
     required this.wallets,
     required this.categories,
@@ -41,6 +44,7 @@ class SakutaAppState {
   final bool widgetShowCashButton;
   final bool widgetShowMascot;
   final bool notificationPermissionGranted;
+  final bool batteryOptimizationIgnored;
   final BudgetCycleRecord activeCycle;
   final List<WalletRecord> wallets;
   final List<CategoryRecord> categories;
@@ -62,6 +66,7 @@ class SakutaAppState {
       widgetShowCashButton: true,
       widgetShowMascot: true,
       notificationPermissionGranted: false,
+      batteryOptimizationIgnored: false,
       activeCycle: BudgetCycleRecord(
         startDate: DateTime(now.year, now.month, 1),
         endDate: DateTime(now.year, now.month + 1, 0),
@@ -85,6 +90,7 @@ class SakutaAppState {
     bool? widgetShowCashButton,
     bool? widgetShowMascot,
     bool? notificationPermissionGranted,
+    bool? batteryOptimizationIgnored,
     BudgetCycleRecord? activeCycle,
     List<WalletRecord>? wallets,
     List<CategoryRecord>? categories,
@@ -104,6 +110,8 @@ class SakutaAppState {
       widgetShowMascot: widgetShowMascot ?? this.widgetShowMascot,
       notificationPermissionGranted:
           notificationPermissionGranted ?? this.notificationPermissionGranted,
+      batteryOptimizationIgnored:
+          batteryOptimizationIgnored ?? this.batteryOptimizationIgnored,
       activeCycle: activeCycle ?? this.activeCycle,
       wallets: wallets ?? this.wallets,
       categories: categories ?? this.categories,
@@ -172,8 +180,16 @@ final exportServiceProvider = Provider<ExportService>(
   (ref) => const ExportService(),
 );
 
+final backupServiceProvider = Provider<BackupService>(
+  (ref) => const BackupService(),
+);
+
 final installedAppsServiceProvider = Provider<InstalledAppsService>(
   (ref) => const InstalledAppsService(),
+);
+
+final androidSystemServiceProvider = Provider<AndroidSystemService>(
+  (ref) => const AndroidSystemService(),
 );
 
 final sakutaControllerProvider =
@@ -188,8 +204,11 @@ class SakutaController extends Notifier<SakutaAppState> {
   NotificationCaptureBridge get _bridge => ref.read(notificationBridgeProvider);
   HomeWidgetService get _widgetService => ref.read(homeWidgetServiceProvider);
   ExportService get _exportService => ref.read(exportServiceProvider);
+  BackupService get _backupService => ref.read(backupServiceProvider);
   InstalledAppsService get _installedApps =>
       ref.read(installedAppsServiceProvider);
+  AndroidSystemService get _systemService =>
+      ref.read(androidSystemServiceProvider);
 
   @override
   SakutaAppState build() {
@@ -205,16 +224,6 @@ class SakutaController extends Notifier<SakutaAppState> {
     try {
       _prefs = await PreferencesService.create();
 
-      // Auto-deteksi aplikasi e-wallet/m-banking populer yang terinstal di HP.
-      final detectedApps = await _installedApps.detectInstalledFinanceApps();
-      for (final app in detectedApps) {
-        await _db.insertWalletIfMissing(
-          name: app.name,
-          type: app.walletType,
-          packageName: app.packageName,
-        );
-      }
-
       final wallets = await _db.getWallets();
       final categories = await _db.getCategories();
       final transactions = await _db.getTransactions();
@@ -222,6 +231,8 @@ class SakutaController extends Notifier<SakutaAppState> {
       final quickPresets = await _db.getQuickPresets();
       final savedCycle = await _db.getActiveBudgetCycle();
       final permGranted = await _bridge.isPermissionGranted();
+      final batteryIgnored =
+          await _systemService.isIgnoringBatteryOptimizations();
 
       final now = DateTime.now();
       BudgetCycleRecord? rolledOverCycle;
@@ -260,6 +271,7 @@ class SakutaController extends Notifier<SakutaAppState> {
         widgetShowCashButton: _prefs?.widgetShowCashButton ?? true,
         widgetShowMascot: _prefs?.widgetShowMascot ?? true,
         notificationPermissionGranted: permGranted,
+        batteryOptimizationIgnored: batteryIgnored,
         activeCycle: cycle,
         wallets: wallets,
         categories: categories,
@@ -270,10 +282,37 @@ class SakutaController extends Notifier<SakutaAppState> {
       );
 
       _syncNotificationListener();
-      await _syncHomeWidget();
+      unawaited(_syncHomeWidget());
+      if (state.dailyReminderEnabled) {
+        unawaited(_systemService.setDailyReminder(enabled: true));
+      }
+      // Jalankan pemindaian PackageManager di latar belakang agar animasi
+      // splash screen tidak tersendat saat aplikasi pertama dibuka.
+      unawaited(_detectFinanceAppsInBackground());
     } catch (_) {
       // Fallback aman agar UI tetap berjalan jika platform tidak mendukung SQLite.
       state = state.copyWith(isLoading: false);
+    }
+  }
+
+  Future<void> _detectFinanceAppsInBackground() async {
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      final detectedApps = await _installedApps.detectInstalledFinanceApps();
+      var insertedAny = false;
+      for (final app in detectedApps) {
+        final insertedId = await _db.insertWalletIfMissing(
+          name: app.name,
+          type: app.walletType,
+          packageName: app.packageName,
+        );
+        if (insertedId != null) insertedAny = true;
+      }
+      if (insertedAny) {
+        state = state.copyWith(wallets: await _db.getWallets());
+      }
+    } catch (_) {
+      // Aman diabaikan bila platform tidak mendukung `installed_apps`.
     }
   }
 
@@ -332,6 +371,7 @@ class SakutaController extends Notifier<SakutaAppState> {
       spentToday: summary.spentToday,
       showCashButton: state.widgetShowCashButton,
       showMascot: state.widgetShowMascot,
+      remainingDays: summary.remainingDays,
     );
   }
 
@@ -392,9 +432,20 @@ class SakutaController extends Notifier<SakutaAppState> {
 
   Future<void> refreshNotificationPermission() async {
     final granted = await _bridge.isPermissionGranted();
-    state = state.copyWith(notificationPermissionGranted: granted);
+    final batteryIgnored =
+        await _systemService.isIgnoringBatteryOptimizations();
+    state = state.copyWith(
+      notificationPermissionGranted: granted,
+      batteryOptimizationIgnored: batteryIgnored,
+    );
     _syncNotificationListener();
   }
+
+  Future<bool> openBatteryOptimizationSettings() =>
+      _systemService.openBatteryOptimizationSettings();
+
+  Future<bool> openAutostartSettings() =>
+      _systemService.openAutostartSettings();
 
   Future<void> setAutoCaptureEnabled(bool value) async {
     await _prefs?.setAutoCaptureEnabled(value);
@@ -403,7 +454,11 @@ class SakutaController extends Notifier<SakutaAppState> {
   }
 
   Future<void> setDailyReminderEnabled(bool value) async {
+    if (value) {
+      await _systemService.requestPostNotificationPermission();
+    }
     await _prefs?.setDailyReminderEnabled(value);
+    await _systemService.setDailyReminder(enabled: value, hour: 20, minute: 0);
     state = state.copyWith(dailyReminderEnabled: value);
   }
 
@@ -487,14 +542,26 @@ class SakutaController extends Notifier<SakutaAppState> {
     required int amount,
     required String merchantName,
     required String categoryName,
+    String type = 'expense',
+    String? walletName,
   }) async {
-    final cashId = state.cashWallet?.id ?? 1;
+    WalletRecord? chosenWallet;
+    if (walletName != null && walletName.trim().isNotEmpty) {
+      for (final w in state.wallets) {
+        if (w.name.toLowerCase() == walletName.trim().toLowerCase()) {
+          chosenWallet = w;
+          break;
+        }
+      }
+    }
+    final walletId = chosenWallet?.id ?? state.cashWallet?.id ?? 1;
+    final isCash = (chosenWallet?.type ?? 'cash') == 'cash';
     final category = state.categories.firstWhere(
       (c) =>
-          c.type == 'expense' &&
+          c.type == type &&
           c.name.toLowerCase() == categoryName.toLowerCase(),
       orElse: () => state.categories.firstWhere(
-        (c) => c.type == 'expense',
+        (c) => c.type == type,
         orElse: () => const CategoryRecord(
           id: 1,
           name: 'Lainnya',
@@ -508,11 +575,11 @@ class SakutaController extends Notifier<SakutaAppState> {
 
     final now = DateTime.now();
     final tx = TransactionRecord(
-      walletId: cashId,
+      walletId: walletId,
       categoryId: category.id,
       amount: amount,
-      type: 'expense',
-      inputSource: 'manual_cash',
+      type: type,
+      inputSource: isCash ? 'manual_cash' : 'auto_qris',
       merchantName: merchantName,
       isNeedsReview: false,
       transactionDate: now,
@@ -525,6 +592,45 @@ class SakutaController extends Notifier<SakutaAppState> {
         tx.copyWith(id: insertedId),
         ...state.transactions,
       ],
+    );
+    await _syncHomeWidget();
+  }
+
+  Future<void> updateTransaction({
+    required int txId,
+    required int amount,
+    required String merchantName,
+    required String type,
+    required int walletId,
+    required int? categoryId,
+  }) async {
+    final existing =
+        state.transactions.where((t) => t.id == txId).firstOrNull;
+    if (existing == null) return;
+
+    final updated = existing.copyWith(
+      amount: amount,
+      merchantName: merchantName,
+      type: type,
+      walletId: walletId,
+      categoryId: categoryId,
+      isNeedsReview: false,
+    );
+    await _db.updateTransaction(updated);
+    state = state.copyWith(
+      transactions: state.transactions
+          .map((t) => t.id == txId ? updated : t)
+          .toList(growable: false),
+    );
+    await _syncHomeWidget();
+  }
+
+  Future<void> deleteTransaction(int txId) async {
+    await _db.deleteTransaction(txId);
+    state = state.copyWith(
+      transactions: state.transactions
+          .where((t) => t.id != txId)
+          .toList(growable: false),
     );
     await _syncHomeWidget();
   }
@@ -569,6 +675,14 @@ class SakutaController extends Notifier<SakutaAppState> {
       rules: state.merchantRules,
     );
     if (parsed == null) return null;
+
+    // Cegah pencatatan ganda bila aplikasi e-wallet/bank memicu update notifikasi serupa.
+    if (NotificationParserService.isDuplicateNotification(
+      candidate: parsed,
+      recentTransactions: state.transactions,
+    )) {
+      return null;
+    }
 
     final tx = parsed.toTransactionRecord();
     final insertedId = await _db.insertTransaction(tx);
@@ -703,5 +817,78 @@ class SakutaController extends Notifier<SakutaAppState> {
       wallets: state.wallets,
       categories: state.categories,
     );
+  }
+
+  // -------------------- JSON BACKUP & RESTORE --------------------
+
+  Future<void> exportBackupJson() async {
+    final cycles = await _db.getAllBudgetCycles();
+    await _backupService.exportAndShareBackup(
+      nickname: state.nickname,
+      autoCaptureEnabled: state.autoCaptureEnabled,
+      dailyReminderEnabled: state.dailyReminderEnabled,
+      widgetShowCashButton: state.widgetShowCashButton,
+      widgetShowMascot: state.widgetShowMascot,
+      wallets: state.wallets,
+      categories: state.categories,
+      transactions: state.transactions,
+      merchantRules: state.merchantRules,
+      quickPresets: state.quickPresets,
+      budgetCycles: cycles.isNotEmpty ? cycles : <BudgetCycleRecord>[state.activeCycle],
+    );
+  }
+
+  /// Membuka pemilih file Android (`.json`), memvalidasi backup, dan
+  /// memulihkan seluruh 6 tabel SQLite + preferensi secara atomik.
+  /// Mengembalikan jumlah transaksi yang dipulihkan, atau `null` bila batal.
+  Future<int?> restoreBackupFromPicker() async {
+    final raw = await _systemService.pickBackupJsonContent();
+    if (raw == null || raw.trim().isEmpty) return null;
+
+    final payload = _backupService.parseBackupJson(raw);
+    await _db.restoreAllData(
+      wallets: payload.wallets,
+      categories: payload.categories,
+      transactions: payload.transactions,
+      merchantRules: payload.merchantRules,
+      quickPresets: payload.quickPresets,
+      budgetCycles: payload.budgetCycles,
+    );
+
+    final p = payload.preferences;
+    final nick = (p['nickname'] as String?) ?? state.nickname;
+    final autoCap = (p['autoCaptureEnabled'] as bool?) ?? state.autoCaptureEnabled;
+    final reminder =
+        (p['dailyReminderEnabled'] as bool?) ?? state.dailyReminderEnabled;
+    final showCash =
+        (p['widgetShowCashButton'] as bool?) ?? state.widgetShowCashButton;
+    final showMascot =
+        (p['widgetShowMascot'] as bool?) ?? state.widgetShowMascot;
+
+    await _prefs?.setNickname(nick);
+    await _prefs?.setAutoCaptureEnabled(autoCap);
+    await _prefs?.setDailyReminderEnabled(reminder);
+    await _prefs?.setWidgetShowCashButton(showCash);
+    await _prefs?.setWidgetShowMascot(showMascot);
+    await _systemService.setDailyReminder(enabled: reminder, hour: 20, minute: 0);
+
+    final savedCycle = await _db.getActiveBudgetCycle();
+    state = state.copyWith(
+      nickname: nick,
+      autoCaptureEnabled: autoCap,
+      dailyReminderEnabled: reminder,
+      widgetShowCashButton: showCash,
+      widgetShowMascot: showMascot,
+      activeCycle: savedCycle ?? state.activeCycle,
+      wallets: await _db.getWallets(),
+      categories: await _db.getCategories(),
+      transactions: await _db.getTransactions(),
+      merchantRules: await _db.getMerchantRules(),
+      quickPresets: await _db.getQuickPresets(),
+    );
+
+    _syncNotificationListener();
+    await _syncHomeWidget();
+    return payload.transactions.length;
   }
 }

@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'app_colors.dart';
 
-/// Tema global SakuTA berbasis tipografi Poppins dan gaya flat minimalist cozy.
+/// Tema global SakuTA berbasis font Poppins **offline lokal** (`assets/fonts/`)
+/// dan gaya flat minimalist cozy.
 abstract final class AppTheme {
   static ThemeData light() {
-    final baseTextTheme = ThemeData.light().textTheme;
-    final poppinsTextTheme = GoogleFonts.poppinsTextTheme(baseTextTheme).apply(
-      bodyColor: AppColors.textPrimary,
-      displayColor: AppColors.textPrimary,
-    );
+    final poppinsTextTheme = ThemeData.light().textTheme.apply(
+          fontFamily: 'Poppins',
+          bodyColor: AppColors.textPrimary,
+          displayColor: AppColors.textPrimary,
+        );
 
     return ThemeData(
       useMaterial3: true,
+      fontFamily: 'Poppins',
       scaffoldBackgroundColor: AppColors.background,
       colorScheme: const ColorScheme.light(
         primary: AppColors.primary,

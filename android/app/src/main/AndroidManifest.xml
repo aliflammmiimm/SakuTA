@@ -2,11 +2,16 @@
     <!-- Diperlukan pada Android 11+ agar SakuTA dapat mendeteksi aplikasi
          e-wallet / m-banking yang terinstal di HP untuk Auto-Capture lokal. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Izin anti-mati latar belakang & pengingat harian lokal (100% offline). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:label="SakuTA"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -47,6 +52,16 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/sakuta_home_widget_info" />
+        </receiver>
+
+        <!-- Pengingat Catat Harian SakuTA (lokal via AlarmManager) -->
+        <receiver
+            android:name=".SakutaReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.example.sakuta.ACTION_DAILY_REMINDER" />
+            </intent-filter>
         </receiver>
 
         <!-- Don't delete the meta-data below. -->

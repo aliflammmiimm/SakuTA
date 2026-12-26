@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ Splash Screen API (Dark Mode tetap konsisten cozy cream) -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowSplashScreenBackground">@color/sakuta_cream</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_mascot</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/sakuta_pastel_blue</item>
+        <item name="android:windowBackground">@color/sakuta_cream</item>
+        <item name="android:statusBarColor">@color/sakuta_cream</item>
+        <item name="android:navigationBarColor">@color/sakuta_cream</item>
+    </style>
+
+    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">@color/sakuta_cream</item>
+    </style>
+</resources>

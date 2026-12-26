@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,12 +12,21 @@ class AutoCaptureStatusScreen extends StatefulWidget {
   const AutoCaptureStatusScreen({
     super.key,
     this.initialNotifAccessGranted = true,
+    this.initialBatteryOptDisabled = false,
     this.onRequestNotificationAccess,
+    this.onOpenBatteryOptSettings,
+    this.onOpenAutostartSettings,
+    this.onRefreshStatus,
     this.onSimulateQrisCapture,
   });
 
   final bool initialNotifAccessGranted;
+  final bool initialBatteryOptDisabled;
   final Future<bool> Function()? onRequestNotificationAccess;
+  final Future<bool> Function()? onOpenBatteryOptSettings;
+  final Future<bool> Function()? onOpenAutostartSettings;
+  final Future<({bool notifGranted, bool batteryDisabled})> Function()?
+      onRefreshStatus;
 
   /// Callback opsional saat tombol `"Tes Tangkap Notifikasi"` ditekan.
   final VoidCallback? onSimulateQrisCapture;
@@ -27,13 +38,34 @@ class AutoCaptureStatusScreen extends StatefulWidget {
 
 class _AutoCaptureStatusScreenState extends State<AutoCaptureStatusScreen> {
   late bool _notifAccessGranted;
-  bool _batteryOptDisabled = false;
+  late bool _batteryOptDisabled;
   bool _autostartEnabled = false;
+  late final AppLifecycleListener _lifecycleListener;
 
   @override
   void initState() {
     super.initState();
     _notifAccessGranted = widget.initialNotifAccessGranted;
+    _batteryOptDisabled = widget.initialBatteryOptDisabled;
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () => unawaited(_refresh()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (widget.onRefreshStatus == null) return;
+    final status = await widget.onRefreshStatus!();
+    if (!mounted) return;
+    setState(() {
+      _notifAccessGranted = status.notifGranted;
+      _batteryOptDisabled = status.batteryDisabled;
+    });
   }
 
   Future<void> _handleNotifAccessTap() async {
@@ -47,6 +79,47 @@ class _AutoCaptureStatusScreenState extends State<AutoCaptureStatusScreen> {
       current: _notifAccessGranted,
       update: (v) => _notifAccessGranted = v,
       label: 'Akses Notifikasi',
+    );
+  }
+
+  Future<void> _handleBatteryOptTap() async {
+    if (widget.onOpenBatteryOptSettings != null) {
+      await widget.onOpenBatteryOptSettings!();
+      return;
+    }
+    _togglePermission(
+      current: _batteryOptDisabled,
+      update: (v) => _batteryOptDisabled = v,
+      label: 'Optimasi Baterai',
+    );
+  }
+
+  Future<void> _handleAutostartTap() async {
+    if (widget.onOpenAutostartSettings != null) {
+      await widget.onOpenAutostartSettings!();
+      if (!mounted) return;
+      setState(() => _autostartEnabled = true);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: AppColors.textPrimary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            content: const Text(
+              'Aktifkan Mulai Otomatis / Autostart untuk SakuTA di halaman pengaturan HP.',
+              style: TextStyle(color: AppColors.background, fontSize: 12.5),
+            ),
+          ),
+        );
+      return;
+    }
+    _togglePermission(
+      current: _autostartEnabled,
+      update: (v) => _autostartEnabled = v,
+      label: 'Mulai Otomatis',
     );
   }
 
@@ -253,11 +326,7 @@ class _AutoCaptureStatusScreenState extends State<AutoCaptureStatusScreen> {
                       title: '2. Matikan Optimasi Baterai',
                       subtitle: 'Agar sistem HP tidak mematikan SakuTA',
                       granted: _batteryOptDisabled,
-                      onTap: () => _togglePermission(
-                        current: _batteryOptDisabled,
-                        update: (v) => _batteryOptDisabled = v,
-                        label: 'Optimasi Baterai',
-                      ),
+                      onTap: _handleBatteryOptTap,
                     ),
                     const SizedBox(height: 12),
 
@@ -265,11 +334,7 @@ class _AutoCaptureStatusScreenState extends State<AutoCaptureStatusScreen> {
                       title: '3. Izinkan Mulai Otomatis (Autostart)',
                       subtitle: 'Khusus HP Xiaomi, Oppo, Vivo, Realme',
                       granted: _autostartEnabled,
-                      onTap: () => _togglePermission(
-                        current: _autostartEnabled,
-                        update: (v) => _autostartEnabled = v,
-                        label: 'Mulai Otomatis',
-                      ),
+                      onTap: _handleAutostartTap,
                     ),
                   ],
                 ),

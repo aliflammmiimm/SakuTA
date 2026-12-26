@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="60dp"
+    android:height="60dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Lingkaran luar maskot (Warm Cream) -->
+    <path
+        android:fillColor="#FAF8F0"
+        android:pathData="M50,4 A46,46 0 1,0 50,96 A46,46 0 1,0 50,4 Z"
+        android:strokeColor="#1C1C1E"
+        android:strokeWidth="3.2" />
+
+    <!-- Topi biru pastel (bagian utama) -->
+    <path
+        android:fillColor="#7BA3C4"
+        android:pathData="M18,36 C28,20 40,16 50,16 C60,16 72,20 82,36 C73,44 61,47 50,44 C39,47 27,44 18,36 Z"
+        android:strokeColor="#1C1C1E"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Highlight lembut atas topi -->
+    <path
+        android:fillColor="#C8DDF0"
+        android:pathData="M28,29 C36,21 44,19 50,19 C56,19 64,21 72,29 C64,33 56,34 50,32 C44,34 36,33 28,29 Z" />
+
+    <!-- Kancing atas topi -->
+    <path
+        android:fillColor="#FAF8F0"
+        android:pathData="M50,11 A4.2,4.2 0 1,0 50,19.4 A4.2,4.2 0 1,0 50,11 Z"
+        android:strokeColor="#1C1C1E"
+        android:strokeWidth="2.2" />
+
+    <!-- Pipi merona biru pastel -->
+    <path
+        android:fillColor="#CFE3F2"
+        android:pathData="M28,60 A5.8,3.6 0 1,0 28,67.2 A5.8,3.6 0 1,0 28,60 Z" />
+    <path
+        android:fillColor="#CFE3F2"
+        android:pathData="M72,60 A5.8,3.6 0 1,0 72,67.2 A5.8,3.6 0 1,0 72,60 Z" />
+
+    <!-- Mata kiri & kanan (pil gelap) -->
+    <path
+        android:fillColor="#1C1C1E"
+        android:pathData="M35,51 C37.2,51 39,52.8 39,55 L39,60 C39,62.2 37.2,64 35,64 C32.8,64 31,62.2 31,60 L31,55 C31,52.8 32.8,51 35,51 Z" />
+    <path
+        android:fillColor="#1C1C1E"
+        android:pathData="M65,51 C67.2,51 69,52.8 69,55 L69,60 C69,62.2 67.2,64 65,64 C62.8,64 61,62.2 61,60 L61,55 C61,52.8 62.8,51 65,51 Z" />
+
+    <!-- Kilau kecil pada mata -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33.6,53.2 A1.5,1.5 0 1,0 33.6,56.2 A1.5,1.5 0 1,0 33.6,53.2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M63.6,53.2 A1.5,1.5 0 1,0 63.6,56.2 A1.5,1.5 0 1,0 63.6,53.2 Z" />
+
+    <!-- Senyum ramah -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M40,67 Q50,76 60,67"
+        android:strokeColor="#1C1C1E"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+</vector>

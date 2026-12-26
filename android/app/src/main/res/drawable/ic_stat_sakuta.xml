@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <!-- Ikon status bar monokrom bersih untuk notifikasi pengingat SakuTA -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M50,6 A44,44 0 1,0 50,94 A44,44 0 1,0 50,6 Z M35.5,50 C37.8,50 39.6,51.8 39.6,54.1 L39.6,59.2 C39.6,61.5 37.8,63.3 35.5,63.3 C33.2,63.3 31.4,61.5 31.4,59.2 L31.4,54.1 C31.4,51.8 33.2,50 35.5,50 Z M64.5,50 C66.8,50 68.6,51.8 68.6,54.1 L68.6,59.2 C68.6,61.5 66.8,63.3 64.5,63.3 C62.2,63.3 60.4,61.5 60.4,59.2 L60.4,54.1 C60.4,51.8 62.2,50 64.5,50 Z M40,66.5 Q50,76 60,66.5 Q50,80 40,66.5 Z" />
+</vector>

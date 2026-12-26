@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Diskalakan & dipusatkan dalam safe zone 66% (padding ~23dp tiap sisi) -->
+    <group
+        android:scaleX="0.58"
+        android:scaleY="0.58"
+        android:translateX="25"
+        android:translateY="25">
+
+        <!-- Bayangan datar lembut di bawah maskot -->
+        <path
+            android:fillColor="#261C1C1E"
+            android:pathData="M50,90 A26,5 0 1,0 50,100 A26,5 0 1,0 50,90 Z" />
+
+        <!-- Badan bulat maskot (Warm Cream) -->
+        <path
+            android:fillColor="#FAF8F0"
+            android:pathData="M50,6 A44,44 0 1,0 50,94 A44,44 0 1,0 50,6 Z"
+            android:strokeColor="#1C1C1E"
+            android:strokeWidth="3.6" />
+
+        <!-- Topi biru pastel -->
+        <path
+            android:fillColor="#7BA3C4"
+            android:pathData="M19,36 C28,20 40,16 50,16 C60,16 72,20 81,36 C72,44 61,47 50,44 C39,47 28,44 19,36 Z"
+            android:strokeColor="#1C1C1E"
+            android:strokeLineJoin="round"
+            android:strokeWidth="2.9" />
+
+        <!-- Highlight atas topi -->
+        <path
+            android:fillColor="#C8DDF0"
+            android:pathData="M29,29 C37,21 44,19 50,19 C56,19 63,21 71,29 C63,33 56,34 50,32 C44,34 37,33 29,29 Z" />
+
+        <!-- Kancing topi -->
+        <path
+            android:fillColor="#FAF8F0"
+            android:pathData="M50,10.8 A4.2,4.2 0 1,0 50,19.2 A4.2,4.2 0 1,0 50,10.8 Z"
+            android:strokeColor="#1C1C1E"
+            android:strokeWidth="2.4" />
+
+        <!-- Pipi merona biru pastel -->
+        <path
+            android:fillColor="#CFE3F2"
+            android:pathData="M29,59 A5.6,3.5 0 1,0 29,66 A5.6,3.5 0 1,0 29,59 Z" />
+        <path
+            android:fillColor="#CFE3F2"
+            android:pathData="M71,59 A5.6,3.5 0 1,0 71,66 A5.6,3.5 0 1,0 71,59 Z" />
+
+        <!-- Mata pil -->
+        <path
+            android:fillColor="#1C1C1E"
+            android:pathData="M35.5,50 C37.8,50 39.6,51.8 39.6,54.1 L39.6,59.2 C39.6,61.5 37.8,63.3 35.5,63.3 C33.2,63.3 31.4,61.5 31.4,59.2 L31.4,54.1 C31.4,51.8 33.2,50 35.5,50 Z" />
+        <path
+            android:fillColor="#1C1C1E"
+            android:pathData="M64.5,50 C66.8,50 68.6,51.8 68.6,54.1 L68.6,59.2 C68.6,61.5 66.8,63.3 64.5,63.3 C62.2,63.3 60.4,61.5 60.4,59.2 L60.4,54.1 C60.4,51.8 62.2,50 64.5,50 Z" />
+
+        <!-- Kilau mata -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M34.0,52.4 A1.5,1.5 0 1,0 34.0,55.4 A1.5,1.5 0 1,0 34.0,52.4 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M63.0,52.4 A1.5,1.5 0 1,0 63.0,55.4 A1.5,1.5 0 1,0 63.0,52.4 Z" />
+
+        <!-- Senyum ceria -->
+        <path
+            android:fillColor="@android:color/transparent"
+            android:pathData="M40,66.5 Q50,75.5 60,66.5"
+            android:strokeColor="#1C1C1E"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.4" />
+    </group>
+</vector>

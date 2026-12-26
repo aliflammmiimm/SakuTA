@@ -38,10 +38,12 @@ class MerchantRulesScreen extends StatefulWidget {
   const MerchantRulesScreen({
     super.key,
     required this.initialRules,
+    this.availableCategories,
     this.onRulesChanged,
   });
 
   final List<MerchantRuleItem> initialRules;
+  final List<QuickCategoryOption>? availableCategories;
   final ValueChanged<List<MerchantRuleItem>>? onRulesChanged;
 
   @override
@@ -82,9 +84,12 @@ class _MerchantRulesScreenState extends State<MerchantRulesScreen> {
   }
 
   Future<void> _openRuleEditor({MerchantRuleItem? existing}) async {
+    final catChoices = widget.availableCategories != null &&
+            widget.availableCategories!.isNotEmpty
+        ? widget.availableCategories!
+        : defaultExpenseCategories;
     final keywordCtrl = TextEditingController(text: existing?.keyword ?? '');
-    var selectedCategory =
-        existing?.categoryName ?? defaultExpenseCategories.first.name;
+    var selectedCategory = existing?.categoryName ?? catChoices.first.name;
 
     final saved = await showModalBottomSheet<MerchantRuleItem>(
       context: context,
@@ -194,7 +199,7 @@ class _MerchantRulesScreenState extends State<MerchantRulesScreen> {
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: defaultExpenseCategories.map((cat) {
+                      children: catChoices.map((cat) {
                         final isSelected = selectedCategory == cat.name;
                         return Material(
                           color: isSelected

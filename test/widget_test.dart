@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sakuta/core/database/models.dart';
 import 'package:sakuta/core/providers/sakuta_providers.dart';
 import 'package:sakuta/core/services/notification_capture_bridge.dart';
 import 'package:sakuta/core/theme/mascot_widget.dart';
@@ -42,11 +43,11 @@ void main() {
           notificationBridgeProvider
               .overrideWithValue(const _FakeNotificationBridge()),
         ],
-        child: const SakuTaApp(),
+        child: const SakuTaApp(minSplashDuration: Duration.zero),
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('SakuTA'), findsOneWidget);
     expect(find.text('Mulai Sekarang'), findsOneWidget);
@@ -334,6 +335,8 @@ void main() {
 
     await tester.enterText(find.byType(TextField).last, 'Nasi Goreng');
     await tester.pump();
+    await tester.ensureVisible(find.text('Simpan Pengeluaran'));
+    await tester.pump();
     await tester.tap(find.text('Simpan Pengeluaran'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
@@ -342,5 +345,130 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.text('Nasi Goreng'), findsOneWidget);
     expect(find.text('-Rp15.000'), findsOneWidget);
+
+    // Ketuk transaksi yang sudah dikategorikan untuk membuka Edit Transaksi.
+    ScaffoldMessenger.of(tester.element(find.byType(HomeScreen)))
+        .removeCurrentSnackBar();
+    await tester.pump();
+    await tester.tap(find.text('Nasi Goreng'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Edit Transaksi'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nasi Goreng'),
+      'Nasi Goreng Spesial',
+    );
+    await tester.ensureVisible(find.text('Simpan Perubahan'));
+    await tester.tap(find.text('Simpan Perubahan'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('Nasi Goreng Spesial'), findsOneWidget);
+
+    // Uji hapus transaksi via konfirmasi dialog.
+    ScaffoldMessenger.of(tester.element(find.byType(HomeScreen)))
+        .removeCurrentSnackBar();
+    await tester.pump();
+    await tester.tap(find.text('Nasi Goreng Spesial'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.ensureVisible(find.text('Hapus Transaksi'));
+    await tester.tap(find.text('Hapus Transaksi'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Hapus Transaksi?'), findsOneWidget);
+    await tester.tap(find.text('Hapus'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('Nasi Goreng Spesial'), findsNothing);
+  });
+
+  testWidgets(
+      'WalletsScreen membatasi 4 item teratas berdasarkan frekuensi pakai & tombol Lihat Semua berfungsi',
+      (tester) async {
+    final now = DateTime.now();
+    const wallets = <WalletRecord>[
+      WalletRecord(id: 1, name: 'Tunai', type: 'cash', initialBalance: 50000, isActive: true),
+      WalletRecord(id: 2, name: 'DANA', type: 'ewallet', packageName: 'id.dana', initialBalance: 100000, isActive: true),
+      WalletRecord(id: 3, name: 'GoPay', type: 'ewallet', packageName: 'com.gojek.app', initialBalance: 100000, isActive: true),
+      WalletRecord(id: 4, name: 'ShopeePay', type: 'ewallet', packageName: 'com.shopee.id', initialBalance: 100000, isActive: true),
+      WalletRecord(id: 5, name: 'SeaBank', type: 'bank', packageName: 'id.co.bankbkemobile.digitalbank', initialBalance: 100000, isActive: true),
+      WalletRecord(id: 6, name: 'OVO', type: 'ewallet', packageName: 'ovo.id', initialBalance: 100000, isActive: true),
+    ];
+
+    TransactionRecord makeTx(int id, int walletId) => TransactionRecord(
+          id: id,
+          walletId: walletId,
+          amount: 10000,
+          type: 'expense',
+          inputSource: 'auto_qris',
+          merchantName: 'Merchant $id',
+          isNeedsReview: false,
+          transactionDate: now,
+          createdAt: now,
+        );
+
+    // Frekuensi: SeaBank(5), OVO(4), GoPay(3), ShopeePay(2), Tunai(1), DANA(0).
+    // Top 4 Sumber Dana & Aplikasi Terpantau = SeaBank, OVO, GoPay, ShopeePay.
+    final txs = <TransactionRecord>[
+      for (var i = 0; i < 5; i++) makeTx(10 + i, 5),
+      for (var i = 0; i < 4; i++) makeTx(20 + i, 6),
+      for (var i = 0; i < 3; i++) makeTx(30 + i, 3),
+      for (var i = 0; i < 2; i++) makeTx(40 + i, 4),
+      makeTx(50, 1),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WalletsScreen(
+          liveWallets: wallets,
+          liveTransactions: txs,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 4 teratas tampil di halaman utama; Tunai & DANA tidak tampil di daftar utama.
+    expect(find.text('SeaBank'), findsWidgets);
+    expect(find.text('OVO'), findsWidgets);
+    expect(find.text('GoPay'), findsWidgets);
+    expect(find.text('ShopeePay'), findsWidgets);
+    expect(find.text('Tunai'), findsNothing);
+    expect(find.text('DANA'), findsNothing);
+
+    // Kedua tombol Lihat Semua muncul.
+    expect(find.text('Lihat Semua (6 dompet)'), findsOneWidget);
+
+    // Buka sheet Semua Sumber Dana -> Tunai & DANA muncul.
+    await tester.tap(find.text('Lihat Semua (6 dompet)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Semua Sumber Dana'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('DANA'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Tunai'), findsOneWidget);
+    expect(find.text('DANA'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+
+    // Scroll ke bawah untuk menemukan tombol Lihat Semua (5 aplikasi).
+    await tester.scrollUntilVisible(
+      find.text('Lihat Semua (5 aplikasi)'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Lihat Semua (5 aplikasi)'), findsOneWidget);
+
+    // Buka sheet Semua Aplikasi Terpantau -> DANA muncul.
+    await tester.tap(find.text('Lihat Semua (5 aplikasi)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Semua Aplikasi Terpantau'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('DANA'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('DANA'), findsOneWidget);
   });
 }

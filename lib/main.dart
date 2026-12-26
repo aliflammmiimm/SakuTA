@@ -1,27 +1,59 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/providers/sakuta_providers.dart';
-import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/onboarding/setup_awal_screen.dart';
+import 'features/onboarding/splash_screen.dart';
 import 'features/onboarding/welcome_screen.dart';
 import 'features/settings/widgets/edit_profile_sheet.dart';
 import 'features/shell/main_shell.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(
-    const ProviderScope(
-      child: SakuTaApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: SakuTaApp()));
 }
 
-class SakuTaApp extends ConsumerWidget {
-  const SakuTaApp({super.key});
+class SakuTaApp extends ConsumerStatefulWidget {
+  const SakuTaApp({
+    super.key,
+    this.minSplashDuration = const Duration(milliseconds: 1400),
+  });
 
-  void _openSetupAwal(BuildContext context, WidgetRef ref) {
+  final Duration minSplashDuration;
+
+  @override
+  ConsumerState<SakuTaApp> createState() => _SakuTaAppState();
+}
+
+class _SakuTaAppState extends ConsumerState<SakuTaApp> {
+  Timer? _splashTimer;
+  late bool _splashDone;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.minSplashDuration <= Duration.zero) {
+      _splashDone = true;
+    } else {
+      _splashDone = false;
+      _splashTimer = Timer(widget.minSplashDuration, () {
+        if (mounted) {
+          setState(() => _splashDone = true);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _splashTimer?.cancel();
+    super.dispose();
+  }
+
+  void _openSetupAwal(BuildContext context) {
     final controller = ref.read(sakutaControllerProvider.notifier);
 
     Navigator.of(context).push(
@@ -32,7 +64,7 @@ class SakuTaApp extends ConsumerWidget {
           return SetupAwalScreen(
             onRequestNotificationPermission: () =>
                 controller.requestNotificationPermission(),
-            onComplete: (data) => _completeSetup(pageContext, ref, data),
+            onComplete: (data) => _completeSetup(pageContext, data),
           );
         },
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -55,11 +87,7 @@ class SakuTaApp extends ConsumerWidget {
     );
   }
 
-  Future<void> _completeSetup(
-    BuildContext context,
-    WidgetRef ref,
-    SetupAwalData data,
-  ) async {
+  Future<void> _completeSetup(BuildContext context, SetupAwalData data) async {
     final controller = ref.read(sakutaControllerProvider.notifier);
 
     try {
@@ -111,22 +139,15 @@ class SakuTaApp extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final appState = ref.watch(sakutaControllerProvider);
 
     Widget home;
-    if (appState.isLoading) {
-      home = const Scaffold(
-        backgroundColor: AppColors.background,
-        body: Center(
-          child: CircularProgressIndicator(
-            color: AppColors.primary,
-            strokeWidth: 2.6,
-          ),
-        ),
-      );
+    if (appState.isLoading || !_splashDone) {
+      home = const SplashScreen(key: ValueKey('splash'));
     } else if (appState.isOnboardingDone) {
       home = MainShell(
+        key: const ValueKey('main-shell'),
         initialProfile: ProfileBudgetData(
           nickname: appState.nickname.isNotEmpty ? appState.nickname : 'Ali',
           totalBudget: appState.activeCycle.totalBudget,
@@ -137,9 +158,9 @@ class SakuTaApp extends ConsumerWidget {
       );
     } else {
       home = Builder(
-        builder: (context) => WelcomeScreen(
-          onGetStarted: () => _openSetupAwal(context, ref),
-        ),
+        key: const ValueKey('welcome'),
+        builder: (context) =>
+            WelcomeScreen(onGetStarted: () => _openSetupAwal(context)),
       );
     }
 
@@ -147,7 +168,12 @@ class SakuTaApp extends ConsumerWidget {
       title: 'SakuTA',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
-      home: home,
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        child: home,
+      ),
     );
   }
 }

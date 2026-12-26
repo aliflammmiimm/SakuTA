@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,6 +14,7 @@ import '../../shared/widgets/saku_toggle_switch.dart';
 import 'app_picker_sheet.dart';
 import 'edit_wallet_balance_sheet.dart';
 import 'merchant_rules_screen.dart';
+import '../home/models/sample_transaction.dart';
 
 class _WalletCardItem {
   const _WalletCardItem({
@@ -20,6 +23,8 @@ class _WalletCardItem {
     required this.breakdown,
     required this.icon,
     required this.isCash,
+    this.usageCount = 0,
+    this.isActive = true,
   });
 
   final int? id;
@@ -27,6 +32,8 @@ class _WalletCardItem {
   final WalletBalanceBreakdown breakdown;
   final IconData icon;
   final bool isCash;
+  final int usageCount;
+  final bool isActive;
 
   int get balance => breakdown.currentBalance;
   int get initialBalance => breakdown.initialBalance;
@@ -38,12 +45,14 @@ class _MonitoredAppItem {
     required this.name,
     required this.packageName,
     required this.enabled,
+    this.usageCount = 0,
   });
 
   final int? id;
   final String name;
   final String packageName;
   final bool enabled;
+  final int usageCount;
 
   bool get isTier1 => findKnownFinanceApp(packageName) != null;
 
@@ -53,6 +62,7 @@ class _MonitoredAppItem {
       name: name,
       packageName: packageName,
       enabled: enabled ?? this.enabled,
+      usageCount: usageCount,
     );
   }
 }
@@ -155,6 +165,7 @@ class WalletsScreen extends StatefulWidget {
     this.liveTransactions,
     this.liveAutoCaptureEnabled,
     this.liveRules,
+    this.liveExpenseCategories,
     this.onAutoCaptureChanged,
     this.onToggleWalletActive,
     this.onEditWalletBalance,
@@ -169,6 +180,7 @@ class WalletsScreen extends StatefulWidget {
   final List<TransactionRecord>? liveTransactions;
   final bool? liveAutoCaptureEnabled;
   final List<MerchantRuleItem>? liveRules;
+  final List<QuickCategoryOption>? liveExpenseCategories;
   final ValueChanged<bool>? onAutoCaptureChanged;
   final void Function(int walletId, bool isActive)? onToggleWalletActive;
   final void Function(int walletId, int initialBalance)? onEditWalletBalance;
@@ -216,6 +228,19 @@ class _WalletsScreenState extends State<WalletsScreen> {
 
   List<MerchantRuleItem> get _rules => widget.liveRules ?? _localRules;
 
+  static const int _maxVisibleItems = 4;
+
+  Map<int, int> _computeUsageCounts(List<TransactionRecord> txs) {
+    final counts = <int, int>{};
+    for (final tx in txs) {
+      counts[tx.walletId] = (counts[tx.walletId] ?? 0) + 1;
+      if (tx.targetWalletId != null && tx.targetWalletId != tx.walletId) {
+        counts[tx.targetWalletId!] = (counts[tx.targetWalletId!] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
+
   List<_WalletCardItem> get _walletCards {
     final live = widget.liveWallets;
     if (live == null || live.isEmpty) {
@@ -239,10 +264,16 @@ class _WalletsScreenState extends State<WalletsScreen> {
     }
 
     final txs = widget.liveTransactions ?? const <TransactionRecord>[];
+    final usageCounts = _computeUsageCounts(txs);
+
     final sorted = List<WalletRecord>.from(live)
       ..sort((a, b) {
+        final countA = usageCounts[a.id ?? -1] ?? 0;
+        final countB = usageCounts[b.id ?? -1] ?? 0;
+        if (countA != countB) return countB.compareTo(countA);
         if (a.type == 'cash' && b.type != 'cash') return -1;
         if (a.type != 'cash' && b.type == 'cash') return 1;
+        if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
         return (a.id ?? 0).compareTo(b.id ?? 0);
       });
 
@@ -265,6 +296,8 @@ class _WalletsScreenState extends State<WalletsScreen> {
         breakdown: breakdown,
         icon: icon,
         isCash: w.type == 'cash',
+        usageCount: usageCounts[w.id ?? -1] ?? 0,
+        isActive: w.isActive,
       );
     }).toList(growable: false);
   }
@@ -272,14 +305,27 @@ class _WalletsScreenState extends State<WalletsScreen> {
   List<_MonitoredAppItem> get _monitoredApps {
     final live = widget.liveWallets;
     if (live == null || live.isEmpty) return _localMonitoredApps;
-    return live
-        .where((w) => w.type != 'cash')
+
+    final txs = widget.liveTransactions ?? const <TransactionRecord>[];
+    final usageCounts = _computeUsageCounts(txs);
+
+    final digital = live.where((w) => w.type != 'cash').toList()
+      ..sort((a, b) {
+        final countA = usageCounts[a.id ?? -1] ?? 0;
+        final countB = usageCounts[b.id ?? -1] ?? 0;
+        if (countA != countB) return countB.compareTo(countA);
+        if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
+        return (a.id ?? 0).compareTo(b.id ?? 0);
+      });
+
+    return digital
         .map(
           (w) => _MonitoredAppItem(
             id: w.id,
             name: w.name,
             packageName: w.packageName ?? '',
             enabled: w.isActive,
+            usageCount: usageCounts[w.id ?? -1] ?? 0,
           ),
         )
         .toList(growable: false);
@@ -299,20 +345,20 @@ class _WalletsScreenState extends State<WalletsScreen> {
     }
   }
 
-  void _toggleApp(int index, bool value) {
-    final live = widget.liveWallets;
-    if (live != null && live.isNotEmpty && widget.onToggleWalletActive != null) {
-      final digitalWallets =
-          live.where((w) => w.type != 'cash').toList(growable: false);
-      if (index < digitalWallets.length && digitalWallets[index].id != null) {
-        widget.onToggleWalletActive!(digitalWallets[index].id!, value);
-        return;
-      }
+  void _toggleApp(_MonitoredAppItem app, bool value) {
+    if (app.id != null && widget.onToggleWalletActive != null) {
+      widget.onToggleWalletActive!(app.id!, value);
+      return;
     }
 
     setState(() {
-      _localMonitoredApps = List<_MonitoredAppItem>.from(_localMonitoredApps)
-        ..[index] = _localMonitoredApps[index].copyWith(enabled: value);
+      _localMonitoredApps = _localMonitoredApps
+          .map(
+            (item) => item.packageName == app.packageName
+                ? item.copyWith(enabled: value)
+                : item,
+          )
+          .toList(growable: false);
     });
   }
 
@@ -480,8 +526,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
       );
   }
 
-  Widget _buildWalletGrid() {
-    final cards = _walletCards;
+  Widget _buildWalletGrid(List<_WalletCardItem> cards) {
     final rows = <Widget>[];
     for (var i = 0; i < cards.length; i += 2) {
       final first = cards[i];
@@ -512,11 +557,504 @@ class _WalletsScreenState extends State<WalletsScreen> {
     return Column(children: rows);
   }
 
+  Widget _buildSeeAllButton({
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      height: 40,
+      child: Material(
+        color: AppColors.cashBadgeBg,
+        shape: const StadiumBorder(
+          side: BorderSide(color: AppColors.waveBorder, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: AppColors.primaryTint.withValues(alpha: 0.35),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 17,
+                color: AppColors.textPrimary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openAllWalletsSheet() async {
+    final allWallets = _walletCards;
+    final picked = await showModalBottomSheet<_WalletCardItem>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.textPrimary.withValues(alpha: 0.35),
+      builder: (context) {
+        final mq = MediaQuery.of(context);
+        final sheetHeight = (mq.size.height * 0.72).clamp(320.0, 620.0);
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 460, maxHeight: sheetHeight),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(
+                top: BorderSide(color: AppColors.border, width: 1),
+                left: BorderSide(color: AppColors.border, width: 1),
+                right: BorderSide(color: AppColors.border, width: 1),
+              ),
+            ),
+            padding: EdgeInsets.only(
+              bottom: mq.padding.bottom > 0 ? mq.padding.bottom : 14,
+            ),
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.waveBorder,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Semua Sumber Dana',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      Material(
+                        color: AppColors.inputFill,
+                        shape: const CircleBorder(
+                          side: BorderSide(color: AppColors.border, width: 1),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).pop(),
+                          child: const SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const WavyDivider(
+                  height: 10,
+                  amplitude: 1.8,
+                  cycles: 5.0,
+                  strokeWidth: 1.2,
+                  color: AppColors.waveBorder,
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 10, 20, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Diurutkan dari yang paling sering digunakan. Ketuk dompet untuk ubah atau koreksi saldo.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+                    itemCount: allWallets.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final w = allWallets[index];
+                      final balText = w.balance < 0
+                          ? '-Rp${formatThousands(w.balance.abs())}'
+                          : 'Rp${formatThousands(w.balance)}';
+                      return Material(
+                        color: AppColors.inputFill,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: const BorderSide(
+                            color: AppColors.waveBorder,
+                            width: 1,
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).pop(w),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: w.isCash
+                                        ? AppColors.cashBadgeBg
+                                        : AppColors.infoCardBlue,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: w.isCash
+                                          ? AppColors.waveBorder
+                                          : AppColors.infoCardBorder,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    w.icon,
+                                    size: 18,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        w.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        w.usageCount > 0
+                                            ? '${w.usageCount} transaksi'
+                                            : 'Belum ada transaksi',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  balText,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: w.balance < 0
+                                        ? AppColors.alertCoral
+                                        : AppColors.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (picked != null && mounted) {
+      await _editWalletBalance(picked);
+    }
+  }
+
+  Future<void> _openAllMonitoredAppsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.textPrimary.withValues(alpha: 0.35),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final apps = _monitoredApps;
+            final mq = MediaQuery.of(sheetContext);
+            final sheetHeight = (mq.size.height * 0.75).clamp(340.0, 640.0);
+
+            return ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 460, maxHeight: sheetHeight),
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                  border: Border(
+                    top: BorderSide(color: AppColors.border, width: 1),
+                    left: BorderSide(color: AppColors.border, width: 1),
+                    right: BorderSide(color: AppColors.border, width: 1),
+                  ),
+                ),
+                padding: EdgeInsets.only(
+                  bottom: mq.padding.bottom > 0 ? mq.padding.bottom : 14,
+                ),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.waveBorder,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Semua Aplikasi Terpantau',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          Material(
+                            color: AppColors.inputFill,
+                            shape: const CircleBorder(
+                              side: BorderSide(
+                                color: AppColors.border,
+                                width: 1,
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => Navigator.of(sheetContext).pop(),
+                              child: const SizedBox(
+                                width: 34,
+                                height: 34,
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const WavyDivider(
+                      height: 10,
+                      amplitude: 1.8,
+                      cycles: 5.0,
+                      strokeWidth: 1.2,
+                      color: AppColors.waveBorder,
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 10, 20, 12),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Diurutkan dari yang paling sering digunakan.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+                        itemCount: apps.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final app = apps[index];
+                          final canRemove = app.id != null &&
+                              widget.onRemoveMonitoredApp != null;
+                          final tierText = app.isTier1
+                              ? 'Tier 1 • Spesifik'
+                              : 'Tier 2 • Generik';
+                          final usageText = app.usageCount > 0
+                              ? ' • ${app.usageCount}x'
+                              : '';
+
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.inputFill,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: AppColors.waveBorder,
+                                width: 1,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        app.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: _autoCaptureEnabled
+                                              ? AppColors.textPrimary
+                                              : AppColors.textSecondary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        '$tierText$usageText',
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (canRemove) ...[
+                                  IconButton(
+                                    onPressed: () async {
+                                      await _confirmRemoveApp(app);
+                                      if (sheetContext.mounted) {
+                                        setSheetState(() {});
+                                      }
+                                    },
+                                    tooltip: 'Hapus ${app.name}',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    color: AppColors.textSecondary,
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                ],
+                                SakuToggleSwitch(
+                                  value: app.enabled,
+                                  enabled: _autoCaptureEnabled,
+                                  width: 44,
+                                  height: 26,
+                                  activeColor: AppColors.primary,
+                                  activeBorderColor: AppColors.primaryBorder,
+                                  onChanged: (val) {
+                                    _toggleApp(app, val);
+                                    setSheetState(() {});
+                                  },
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: Material(
+                          color: AppColors.infoCardBlue,
+                          shape: const StadiumBorder(
+                            side: BorderSide(
+                              color: AppColors.infoCardBorder,
+                              width: 1,
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              Navigator.of(sheetContext).pop();
+                              unawaited(_openAppPicker());
+                            },
+                            child: const Center(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.add_rounded,
+                                    size: 18,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Tambah Aplikasi Lain',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _openMerchantRules() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MerchantRulesScreen(
           initialRules: _rules,
+          availableCategories: widget.liveExpenseCategories,
           onRulesChanged: (updated) {
             if (!mounted) return;
             if (widget.onRulesChanged != null) {
@@ -605,7 +1143,16 @@ class _WalletsScreenState extends State<WalletsScreen> {
                     ),
                     const SizedBox(height: 12),
 
-                    _buildWalletGrid(),
+                    _buildWalletGrid(
+                      _walletCards.take(_maxVisibleItems).toList(growable: false),
+                    ),
+                    if (_walletCards.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _buildSeeAllButton(
+                        label: 'Lihat Semua (${_walletCards.length} dompet)',
+                        onTap: _openAllWalletsSheet,
+                      ),
+                    ],
                     const SizedBox(height: 20),
 
                     // Section Aplikasi Terpantau + tombol + Tambah Aplikasi.
@@ -749,103 +1296,124 @@ class _WalletsScreenState extends State<WalletsScreen> {
                           ],
                         ),
                       )
-                    else
-                      Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.inputFill,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: AppColors.waveBorder,
-                            width: 1,
-                          ),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          children:
-                              List.generate(_monitoredApps.length, (index) {
-                            final app = _monitoredApps[index];
-                            final isLast = index == _monitoredApps.length - 1;
-                            final canRemove = app.id != null &&
-                                widget.onRemoveMonitoredApp != null;
+                    else ...[
+                      Builder(
+                        builder: (context) {
+                          final visibleApps = _monitoredApps
+                              .take(_maxVisibleItems)
+                              .toList(growable: false);
+                          return Container(
+                            decoration: BoxDecoration(
+                              color: AppColors.inputFill,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: AppColors.waveBorder,
+                                width: 1,
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              children:
+                                  List.generate(visibleApps.length, (index) {
+                                final app = visibleApps[index];
+                                final isLast = index == visibleApps.length - 1;
+                                final canRemove = app.id != null &&
+                                    widget.onRemoveMonitoredApp != null;
+                                final tierText = app.isTier1
+                                    ? 'Tier 1 • Parser Spesifik'
+                                    : 'Tier 2 • Parser Generik';
+                                final usageText = app.usageCount > 0
+                                    ? ' • ${app.usageCount}x'
+                                    : '';
 
-                            return Column(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 9,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              app.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w600,
-                                                color: _autoCaptureEnabled
-                                                    ? AppColors.textPrimary
-                                                    : AppColors.textSecondary,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 1),
-                                            Text(
-                                              app.isTier1
-                                                  ? 'Tier 1 • Parser Spesifik'
-                                                  : 'Tier 2 • Parser Generik',
-                                              style: const TextStyle(
-                                                fontSize: 10.5,
-                                                color: AppColors.textSecondary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                                return Column(
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 9,
                                       ),
-                                      if (canRemove) ...[
-                                        IconButton(
-                                          onPressed: () =>
-                                              _confirmRemoveApp(app),
-                                          tooltip: 'Hapus ${app.name}',
-                                          visualDensity: VisualDensity.compact,
-                                          iconSize: 18,
-                                          color: AppColors.textSecondary,
-                                          icon: const Icon(
-                                            Icons.delete_outline_rounded,
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  app.name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: _autoCaptureEnabled
+                                                        ? AppColors.textPrimary
+                                                        : AppColors
+                                                            .textSecondary,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 1),
+                                                Text(
+                                                  '$tierText$usageText',
+                                                  style: const TextStyle(
+                                                    fontSize: 10.5,
+                                                    color:
+                                                        AppColors.textSecondary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 2),
-                                      ],
-                                      SakuToggleSwitch(
-                                        value: app.enabled,
-                                        enabled: _autoCaptureEnabled,
-                                        width: 44,
-                                        height: 26,
-                                        activeColor: AppColors.primary,
-                                        activeBorderColor:
-                                            AppColors.primaryBorder,
-                                        onChanged: (val) =>
-                                            _toggleApp(index, val),
+                                          if (canRemove) ...[
+                                            IconButton(
+                                              onPressed: () =>
+                                                  _confirmRemoveApp(app),
+                                              tooltip: 'Hapus ${app.name}',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              iconSize: 18,
+                                              color: AppColors.textSecondary,
+                                              icon: const Icon(
+                                                Icons.delete_outline_rounded,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 2),
+                                          ],
+                                          SakuToggleSwitch(
+                                            value: app.enabled,
+                                            enabled: _autoCaptureEnabled,
+                                            width: 44,
+                                            height: 26,
+                                            activeColor: AppColors.primary,
+                                            activeBorderColor:
+                                                AppColors.primaryBorder,
+                                            onChanged: (val) =>
+                                                _toggleApp(app, val),
+                                          ),
+                                        ],
                                       ),
-                                    ],
-                                  ),
-                                ),
-                                if (!isLast)
-                                  const Divider(
-                                    height: 1,
-                                    thickness: 1,
-                                    color: AppColors.border,
-                                  ),
-                              ],
-                            );
-                          }),
-                        ),
+                                    ),
+                                    if (!isLast)
+                                      const Divider(
+                                        height: 1,
+                                        thickness: 1,
+                                        color: AppColors.border,
+                                      ),
+                                  ],
+                                );
+                              }),
+                            ),
+                          );
+                        },
                       ),
+                      const SizedBox(height: 10),
+                      _buildSeeAllButton(
+                        label: 'Lihat Semua (${_monitoredApps.length} aplikasi)',
+                        onTap: _openAllMonitoredAppsSheet,
+                      ),
+                    ],
                     const SizedBox(height: 18),
 
                     // Tombol Memori Merchant.

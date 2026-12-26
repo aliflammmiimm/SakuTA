@@ -377,6 +377,22 @@ class SakutaDatabase {
     return db.insert('transactions', tx.toMap());
   }
 
+  Future<void> updateTransaction(TransactionRecord tx) async {
+    if (tx.id == null) return;
+    final db = await database;
+    await db.update(
+      'transactions',
+      tx.toMap(),
+      where: 'id = ?',
+      whereArgs: [tx.id],
+    );
+  }
+
+  Future<void> deleteTransaction(int id) async {
+    final db = await database;
+    await db.delete('transactions', where: 'id = ?', whereArgs: [id]);
+  }
+
   Future<void> assignTransactionCategory({
     required int txId,
     required int categoryId,
@@ -562,5 +578,53 @@ class SakutaDatabase {
       totalBudget: totalBudget,
       isActive: true,
     );
+  }
+
+  Future<List<BudgetCycleRecord>> getAllBudgetCycles() async {
+    final db = await database;
+    final rows = await db.query('budget_cycles', orderBy: 'id ASC');
+    return rows.map(BudgetCycleRecord.fromMap).toList(growable: false);
+  }
+
+  /// Memulihkan seluruh 6 tabel dari snapshot JSON secara atomik dalam satu
+  /// transaksi SQLite dengan mempertahankan ID & integritas *foreign key*.
+  Future<void> restoreAllData({
+    required List<WalletRecord> wallets,
+    required List<CategoryRecord> categories,
+    required List<TransactionRecord> transactions,
+    required List<MerchantRuleRecord> merchantRules,
+    required List<QuickPresetRecord> quickPresets,
+    required List<BudgetCycleRecord> budgetCycles,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      // Hapus dari tabel anak dulu agar FK tetap valid.
+      await txn.delete('transactions');
+      await txn.delete('merchant_rules');
+      await txn.delete('quick_presets');
+      await txn.delete('budget_cycles');
+      await txn.delete('categories');
+      await txn.delete('wallets');
+
+      // Masukkan kembali dari tabel induk terlebih dahulu.
+      for (final w in wallets) {
+        await txn.insert('wallets', w.toMap());
+      }
+      for (final c in categories) {
+        await txn.insert('categories', c.toMap());
+      }
+      for (final b in budgetCycles) {
+        await txn.insert('budget_cycles', b.toMap());
+      }
+      for (final q in quickPresets) {
+        await txn.insert('quick_presets', q.toMap());
+      }
+      for (final r in merchantRules) {
+        await txn.insert('merchant_rules', r.toMap());
+      }
+      for (final t in transactions) {
+        await txn.insert('transactions', t.toMap());
+      }
+    });
   }
 }

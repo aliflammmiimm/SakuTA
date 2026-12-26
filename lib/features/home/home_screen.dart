@@ -6,6 +6,7 @@ import '../../core/theme/wavy_divider.dart';
 import '../../core/utils/formatters.dart';
 import '../../shared/widgets/transaction_card.dart';
 import 'models/sample_transaction.dart';
+import 'widgets/edit_transaction_sheet.dart';
 import 'widgets/hero_budget_card.dart';
 import 'widgets/review_qris_sheet.dart';
 
@@ -20,7 +21,12 @@ class HomeScreen extends StatefulWidget {
     this.spentTodayOverride,
     this.transactions,
     this.expenseCategories,
+    this.incomeCategories,
+    this.walletNames,
+    this.walletNameForTx,
     this.onAssignCategory,
+    this.onEditTransaction,
+    this.onDeleteTransaction,
   });
 
   final String nickname;
@@ -34,10 +40,16 @@ class HomeScreen extends StatefulWidget {
   /// Jika diisi dari `MainShell`, transaksi baru dari tombol `+` langsung tampil.
   final List<SampleTransaction>? transactions;
 
-  /// Daftar kategori pengeluaran dinamis dari SQLite untuk `ReviewQrisSheet`.
+  /// Daftar kategori pengeluaran/pemasukan dinamis dari SQLite.
   final List<QuickCategoryOption>? expenseCategories;
+  final List<QuickCategoryOption>? incomeCategories;
+  final List<String>? walletNames;
+  final String? Function(String txId)? walletNameForTx;
   final void Function(String txId, QuickCategoryOption category)?
       onAssignCategory;
+  final void Function(String txId, EditTransactionResult updated)?
+      onEditTransaction;
+  final void Function(String txId)? onDeleteTransaction;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -96,6 +108,128 @@ class _HomeScreenState extends State<HomeScreen> {
     if (diff == 0) return 'Transaksi Hari Ini';
     if (diff == -1) return 'Transaksi Kemarin';
     return 'Transaksi ${formatShortIndoDate(_selectedDate)}';
+  }
+
+  Future<void> _openEditSheet(SampleTransaction tx) async {
+    final expCats = widget.expenseCategories != null &&
+            widget.expenseCategories!.isNotEmpty
+        ? widget.expenseCategories!
+        : defaultExpenseCategories;
+    final incCats = widget.incomeCategories != null &&
+            widget.incomeCategories!.isNotEmpty
+        ? widget.incomeCategories!
+        : const <QuickCategoryOption>[
+            QuickCategoryOption(
+              name: 'Uang Bulanan',
+              icon: Icons.payments_outlined,
+              tintColor: Color(0xFFDEE9DB),
+            ),
+            QuickCategoryOption(
+              name: 'Beasiswa',
+              icon: Icons.school_outlined,
+              tintColor: Color(0xFFC8DDF0),
+            ),
+            QuickCategoryOption(
+              name: 'Freelance',
+              icon: Icons.laptop_mac_outlined,
+              tintColor: Color(0xFFFEF3C7),
+            ),
+            QuickCategoryOption(
+              name: 'Lainnya',
+              icon: Icons.category_outlined,
+              tintColor: Color(0xFFEAE6D7),
+            ),
+          ];
+    final wallets = widget.walletNames != null && widget.walletNames!.isNotEmpty
+        ? widget.walletNames!
+        : const <String>['Tunai'];
+
+    final result = await showEditTransactionSheet(
+      context: context,
+      transaction: tx,
+      expenseCategories: expCats,
+      incomeCategories: incCats,
+      walletNames: wallets,
+      initialWalletName: widget.walletNameForTx?.call(tx.id),
+    );
+    if (result == null || !mounted) return;
+
+    if (result.deleted) {
+      if (widget.onDeleteTransaction != null) {
+        widget.onDeleteTransaction!(tx.id);
+      } else {
+        setState(() {
+          _localTransactions = _localTransactions
+              .where((item) => item.id != tx.id)
+              .toList(growable: false);
+        });
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(24, 0, 24, 96),
+            backgroundColor: AppColors.textPrimary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            content: Text(
+              'Transaksi "${tx.merchantName}" dihapus.',
+              style: const TextStyle(color: AppColors.background, fontSize: 13),
+            ),
+          ),
+        );
+      return;
+    }
+
+    if (widget.onEditTransaction != null) {
+      widget.onEditTransaction!(tx.id, result);
+    } else {
+      setState(() {
+        _localTransactions = _localTransactions
+            .map(
+              (item) => item.id == tx.id
+                  ? SampleTransaction(
+                      id: item.id,
+                      merchantName: result.merchantName ?? item.merchantName,
+                      source: item.source,
+                      timeLabel: item.timeLabel,
+                      amount: result.amount ?? item.amount,
+                      dayOffset: item.dayOffset,
+                      isExpense: result.isExpense ?? item.isExpense,
+                      isNeedsReview: false,
+                      categoryName: result.categoryName ?? item.categoryName,
+                      categoryColor: result.categoryColor ?? item.categoryColor,
+                      icon: result.categoryIcon ?? item.icon,
+                      iconText: item.iconText,
+                    )
+                  : item,
+            )
+            .toList(growable: false);
+      });
+    }
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(24, 0, 24, 96),
+          backgroundColor: AppColors.safeGreen,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          content: const Text(
+            'Perubahan transaksi disimpan.',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      );
   }
 
   void _openReviewSheet() {
@@ -402,7 +536,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             icon: tx.icon,
                             iconBackgroundColor: tx.categoryColor,
                             iconText: tx.iconText,
-                            onTap: tx.isNeedsReview ? _openReviewSheet : null,
+                            onTap: tx.isNeedsReview
+                                ? _openReviewSheet
+                                : () => _openEditSheet(tx),
                           ),
                         ),
                       ),

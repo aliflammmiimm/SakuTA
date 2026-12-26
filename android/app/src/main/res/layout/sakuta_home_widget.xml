@@ -1,87 +1,186 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/sakuta_widget_bg"
-    android:orientation="vertical"
-    android:padding="16dp">
+    android:background="@android:color/transparent">
 
+    <!-- Kartu biru pastel dibuat wrap_content & rata tengah agar selalu rapat
+         dan proporsional meski ukuran cell launcher cukup tinggi. -->
     <LinearLayout
+        android:id="@+id/widget_root"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_gravity="center_vertical"
+        android:background="@drawable/sakuta_widget_bg"
+        android:orientation="vertical"
+        android:paddingLeft="16dp"
+        android:paddingTop="13dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="13dp">
 
-        <TextView
-            android:id="@+id/widget_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Sisa Jatah Hari Ini"
-            android:textColor="#1C1C1E"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_add_cash"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/sakuta_widget_pill_bg"
-            android:paddingLeft="12dp"
-            android:paddingTop="5dp"
-            android:paddingRight="12dp"
-            android:paddingBottom="5dp"
-            android:text="+ Cash"
-            android:textColor="#1C1C1E"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
-        android:layout_weight="1"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
+        <!-- Baris 1: Label judul + tombol + Cash -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/widget_brand"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:text="SakuTA"
+                    android:textColor="#506C86"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:includeFontPadding="false"
+                    android:text="Sisa Jatah Hari Ini"
+                    android:textColor="#1C1C1E"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/widget_amount"
+                android:id="@+id/widget_add_cash"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Rp35.000"
+                android:background="@drawable/sakuta_widget_pill_bg"
+                android:gravity="center"
+                android:paddingLeft="13dp"
+                android:paddingTop="6dp"
+                android:paddingRight="13dp"
+                android:paddingBottom="6dp"
+                android:text="+ Cash"
                 android:textColor="#1C1C1E"
-                android:textSize="26sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Baris 2: Nominal besar + caption terpakai + maskot SakuTA -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/widget_amount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Rp35.000"
+                    android:textColor="#1C1C1E"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_spent_caption"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Terpakai Rp0 dari Rp35.000"
+                    android:textColor="#475563"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_mascot_icon"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:layout_marginStart="12dp"
+                android:contentDescription="Maskot SakuTA"
+                android:scaleType="fitCenter"
+                android:src="@drawable/sakuta_mascot_happy" />
+        </LinearLayout>
+
+        <!-- Baris 3: Progress bar (safe vs low) + status ringkas -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
 
             <ProgressBar
-                android:id="@+id/widget_progress"
+                android:id="@+id/widget_progress_safe"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="8dp"
-                android:layout_marginTop="8dp"
                 android:max="100"
-                android:progress="54"
+                android:progress="0"
                 android:progressDrawable="@drawable/sakuta_widget_progress" />
-        </LinearLayout>
 
-        <TextView
-            android:id="@+id/widget_mascot_badge"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="12dp"
-            android:background="@drawable/sakuta_widget_pill_bg"
-            android:gravity="center"
-            android:text="TA"
-            android:textColor="#1C1C1E"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            <ProgressBar
+                android:id="@+id/widget_progress_low"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="8dp"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/sakuta_widget_progress_low"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/widget_status_dot"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:contentDescription="Status budget"
+                android:src="@drawable/sakuta_status_dot_safe" />
+
+            <TextView
+                android:id="@+id/widget_status_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Jatah harian aman"
+                android:textColor="#3B4956"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_days_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="7 hari lagi"
+                android:textColor="#506C86"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

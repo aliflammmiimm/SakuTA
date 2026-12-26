@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sakuta/core/database/models.dart';
+import 'package:sakuta/core/services/backup_service.dart';
 import 'package:sakuta/core/services/export_service.dart';
 import 'package:sakuta/core/services/notification_parser_service.dart';
 import 'package:sakuta/core/utils/budget_calculator.dart';
@@ -482,6 +483,51 @@ void main() {
       expect(income.type, 'income');
       expect(income.amount, 500000);
     });
+
+    test('isDuplicateNotification mendeteksi duplikat dalam window 60 detik', () {
+      final now = DateTime(2026, 12, 26, 14, 0, 30);
+      const candidate = ParsedNotificationResult(
+        walletId: 2,
+        amount: 15000,
+        type: 'expense',
+        inputSource: 'auto_qris',
+        merchantName: 'Warung Mba Yanti',
+        rawNotification: 'Bayar Rp15.000 di Warung Mba Yanti',
+        isNeedsReview: true,
+      );
+
+      final recentSame = TransactionRecord(
+        id: 1,
+        walletId: 2,
+        amount: 15000,
+        type: 'expense',
+        inputSource: 'auto_qris',
+        merchantName: 'warung mba yanti',
+        isNeedsReview: true,
+        transactionDate: DateTime(2026, 12, 26, 14, 0, 10),
+        createdAt: DateTime(2026, 12, 26, 14, 0, 10),
+      );
+      final olderSame = recentSame.copyWith(
+        createdAt: DateTime(2026, 12, 26, 13, 58, 0),
+      );
+
+      expect(
+        NotificationParserService.isDuplicateNotification(
+          candidate: candidate,
+          recentTransactions: <TransactionRecord>[recentSame],
+          now: now,
+        ),
+        isTrue,
+      );
+      expect(
+        NotificationParserService.isDuplicateNotification(
+          candidate: candidate,
+          recentTransactions: <TransactionRecord>[olderSame],
+          now: now,
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('ExportService', () {
@@ -529,6 +575,100 @@ void main() {
       expect(csvText, contains('DANA'));
       expect(csvText, contains('Makan & Minum'));
       expect(csvText, contains('Warkop Daeng,18000,Selesai'));
+    });
+  });
+
+  group('BackupService', () {
+    test('round-trip backup JSON & validasi error file tidak valid', () {
+      const backupService = BackupService();
+      final now = DateTime(2026, 12, 26, 14, 45);
+      final jsonStr = backupService.buildBackupJson(
+        nickname: 'Ali',
+        autoCaptureEnabled: true,
+        dailyReminderEnabled: true,
+        widgetShowCashButton: true,
+        widgetShowMascot: true,
+        wallets: const <WalletRecord>[
+          WalletRecord(
+            id: 1,
+            name: 'Tunai',
+            type: 'cash',
+            initialBalance: 100000,
+            isActive: true,
+          ),
+        ],
+        categories: const <CategoryRecord>[
+          CategoryRecord(
+            id: 1,
+            name: 'Makan & Minum',
+            type: 'expense',
+            iconName: 'restaurant',
+            colorHex: '#F7DAD6',
+            isDefault: true,
+          ),
+        ],
+        transactions: <TransactionRecord>[
+          TransactionRecord(
+            id: 1,
+            walletId: 1,
+            categoryId: 1,
+            amount: 15000,
+            type: 'expense',
+            inputSource: 'manual_cash',
+            merchantName: 'Nasi Goreng',
+            isNeedsReview: false,
+            transactionDate: now,
+            createdAt: now,
+          ),
+        ],
+        merchantRules: <MerchantRuleRecord>[
+          MerchantRuleRecord(
+            id: 1,
+            keyword: 'warkop',
+            categoryId: 1,
+            matchCount: 3,
+            updatedAt: now,
+          ),
+        ],
+        quickPresets: const <QuickPresetRecord>[
+          QuickPresetRecord(
+            id: 1,
+            label: 'Parkir Motor',
+            amount: 2000,
+            categoryId: 1,
+            walletId: 1,
+            sortOrder: 0,
+          ),
+        ],
+        budgetCycles: <BudgetCycleRecord>[
+          BudgetCycleRecord(
+            id: 1,
+            startDate: DateTime(2026, 12, 1),
+            endDate: DateTime(2026, 12, 31),
+            totalBudget: 1500000,
+            isActive: true,
+          ),
+        ],
+        exportedAt: now,
+      );
+
+      final parsed = backupService.parseBackupJson(jsonStr);
+      expect(parsed.preferences['nickname'], 'Ali');
+      expect(parsed.wallets.length, 1);
+      expect(parsed.categories.first.colorHex, '#F7DAD6');
+      expect(parsed.transactions.first.merchantName, 'Nasi Goreng');
+      expect(parsed.merchantRules.first.keyword, 'warkop');
+      expect(parsed.quickPresets.first.amount, 2000);
+      expect(parsed.budgetCycles.first.totalBudget, 1500000);
+
+      expect(
+        () => backupService.parseBackupJson('{"app":"OtherApp"}'),
+        throwsFormatException,
+      );
+      expect(
+        () => backupService.parseBackupJson('not json'),
+        throwsFormatException,
+      );
     });
   });
 }

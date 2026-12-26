@@ -51,7 +51,9 @@ class _MainShellState extends ConsumerState<MainShell> {
   late List<SampleTransaction> _localTransactions;
   late List<QuickPresetItem> _localPresets;
   late final AppLifecycleListener _lifecycleListener;
+  StreamSubscription<String>? _widgetLaunchSub;
   bool _rolloverSnackShown = false;
+  bool _isQuickCashOpen = false;
 
   @override
   void initState() {
@@ -67,12 +69,25 @@ class _MainShellState extends ConsumerState<MainShell> {
     _localTransactions = buildInitialSampleTransactions();
     _localPresets = buildDefaultQuickPresets();
     _lifecycleListener = AppLifecycleListener(
-      onResume: () => unawaited(_controller.checkCycleRollover()),
+      onResume: () {
+        unawaited(_controller.checkCycleRollover());
+        unawaited(_controller.refreshNotificationPermission());
+      },
     );
+    _widgetLaunchSub =
+        ref.read(homeWidgetServiceProvider).launches.listen((action) {
+      if (action == HomeWidgetService.quickCashAction && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _isQuickCashOpen) return;
+          unawaited(_handleTapAdd(ref.read(sakutaControllerProvider)));
+        });
+      }
+    });
   }
 
   @override
   void dispose() {
+    _widgetLaunchSub?.cancel();
     _lifecycleListener.dispose();
     super.dispose();
   }
@@ -358,13 +373,50 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   Future<void> _handleTapAdd(SakutaAppState appState) async {
+    if (_isQuickCashOpen) return;
+    _isQuickCashOpen = true;
     final live = _isLiveMode(appState);
     final presets = live ? _mapLivePresets(appState) : _localPresets;
+    final expCats = live
+        ? appState.categories
+            .where((c) => c.type == 'expense')
+            .map(
+              (c) => QuickCategoryOption(
+                name: c.name,
+                icon: c.icon,
+                tintColor: c.color,
+              ),
+            )
+            .toList(growable: false)
+        : null;
+    final incCats = live
+        ? appState.categories
+            .where((c) => c.type == 'income')
+            .map(
+              (c) => QuickCategoryOption(
+                name: c.name,
+                icon: c.icon,
+                tintColor: c.color,
+              ),
+            )
+            .toList(growable: false)
+        : null;
+    final walletNames = live
+        ? appState.wallets.map((w) => w.name).toList(growable: false)
+        : null;
 
-    final entry = await showQuickCashBottomSheet(
-      context: context,
-      presets: presets,
-    );
+    QuickCashEntry? entry;
+    try {
+      entry = await showQuickCashBottomSheet(
+        context: context,
+        presets: presets,
+        expenseCategories: expCats,
+        incomeCategories: incCats,
+        walletNames: walletNames,
+      );
+    } finally {
+      _isQuickCashOpen = false;
+    }
     if (entry == null || !mounted) return;
 
     if (live) {
@@ -372,6 +424,8 @@ class _MainShellState extends ConsumerState<MainShell> {
         amount: entry.amount,
         merchantName: entry.title,
         categoryName: entry.categoryName,
+        type: entry.isExpense ? 'expense' : 'income',
+        walletName: entry.walletName,
       );
       if (!mounted) return;
       setState(() => _currentIndex = 0);
@@ -383,6 +437,7 @@ class _MainShellState extends ConsumerState<MainShell> {
         timeLabel: _currentTimeLabel(),
         amount: entry.amount,
         dayOffset: 0,
+        isExpense: entry.isExpense,
         categoryName: entry.categoryName,
         icon: entry.icon,
         iconText: entry.iconText,
@@ -565,6 +620,21 @@ class _MainShellState extends ConsumerState<MainShell> {
             )
             .toList(growable: false)
         : null;
+    final liveIncomeCategories = live
+        ? appState.categories
+            .where((c) => c.type == 'income')
+            .map(
+              (c) => QuickCategoryOption(
+                name: c.name,
+                icon: c.icon,
+                tintColor: c.color,
+              ),
+            )
+            .toList(growable: false)
+        : null;
+    final liveWalletNames = live
+        ? appState.wallets.map((w) => w.name).toList(growable: false)
+        : null;
 
     final pages = <Widget>[
       HomeScreen(
@@ -576,7 +646,92 @@ class _MainShellState extends ConsumerState<MainShell> {
         spentTodayOverride: dailySummary?.spentToday,
         transactions: homeTxs,
         expenseCategories: liveExpenseCategories,
+        incomeCategories: liveIncomeCategories,
+        walletNames: liveWalletNames,
+        walletNameForTx: live
+            ? (txId) {
+                final parsedId = int.tryParse(txId);
+                final tx = appState.transactions
+                    .where((t) => t.id == parsedId)
+                    .firstOrNull;
+                return tx != null ? appState.walletById(tx.walletId)?.name : null;
+              }
+            : null,
         onAssignCategory: (txId, cat) => _assignCategory(appState, txId, cat),
+        onEditTransaction: (txId, updated) {
+          if (live) {
+            final parsedId = int.tryParse(txId);
+            if (parsedId == null) return;
+            final isExp = updated.isExpense ?? true;
+            final typeStr = isExp ? 'expense' : 'income';
+            final catName = updated.categoryName ?? '';
+            int? catId;
+            for (final c in appState.categories) {
+              if (c.type == typeStr &&
+                  c.name.toLowerCase() == catName.toLowerCase()) {
+                catId = c.id;
+                break;
+              }
+            }
+            final walletId = updated.walletName != null
+                ? _walletIdByName(appState, updated.walletName!)
+                : (appState.transactions
+                        .where((t) => t.id == parsedId)
+                        .firstOrNull
+                        ?.walletId ??
+                    appState.cashWallet?.id ??
+                    1);
+            unawaited(
+              _controller.updateTransaction(
+                txId: parsedId,
+                amount: updated.amount ?? 0,
+                merchantName: updated.merchantName ?? '',
+                type: typeStr,
+                walletId: walletId,
+                categoryId: catId,
+              ),
+            );
+          } else {
+            setState(() {
+              _localTransactions = _localTransactions
+                  .map(
+                    (item) => item.id == txId
+                        ? SampleTransaction(
+                            id: item.id,
+                            merchantName:
+                                updated.merchantName ?? item.merchantName,
+                            source: item.source,
+                            timeLabel: item.timeLabel,
+                            amount: updated.amount ?? item.amount,
+                            dayOffset: item.dayOffset,
+                            isExpense: updated.isExpense ?? item.isExpense,
+                            isNeedsReview: false,
+                            categoryName:
+                                updated.categoryName ?? item.categoryName,
+                            categoryColor:
+                                updated.categoryColor ?? item.categoryColor,
+                            icon: updated.categoryIcon ?? item.icon,
+                            iconText: item.iconText,
+                          )
+                        : item,
+                  )
+                  .toList(growable: false);
+            });
+          }
+        },
+        onDeleteTransaction: (txId) {
+          if (live) {
+            final parsedId = int.tryParse(txId);
+            if (parsedId == null) return;
+            unawaited(_controller.deleteTransaction(parsedId));
+          } else {
+            setState(() {
+              _localTransactions = _localTransactions
+                  .where((item) => item.id != txId)
+                  .toList(growable: false);
+            });
+          }
+        },
       ),
       StatisticsScreen(
         liveTransactions: live ? appState.transactions : null,
@@ -587,6 +742,7 @@ class _MainShellState extends ConsumerState<MainShell> {
         liveTransactions: live ? appState.transactions : null,
         liveAutoCaptureEnabled: live ? appState.autoCaptureEnabled : null,
         liveRules: live ? _mapLiveRules(appState) : null,
+        liveExpenseCategories: liveExpenseCategories,
         onAutoCaptureChanged: live
             ? (val) => unawaited(_controller.setAutoCaptureEnabled(val))
             : null,
@@ -671,14 +827,37 @@ class _MainShellState extends ConsumerState<MainShell> {
         onCategoriesChanged: live
             ? (updated) => unawaited(_syncCategoriesToDb(appState, updated))
             : null,
+        availableWalletNames: liveWalletNames,
         onSimulateQrisCapture: () => _simulateQrisCapture(appState),
         onExportCsv: () => _exportCsv(appState),
+        onBackupJson:
+            live ? () => _controller.exportBackupJson() : null,
+        onRestoreJson:
+            live ? () => _controller.restoreBackupFromPicker() : null,
         initialNotifAccessGranted: live
             ? appState.notificationPermissionGranted
             : true,
+        initialBatteryOptDisabled: live
+            ? appState.batteryOptimizationIgnored
+            : false,
         onRequestNotificationAccess: () => live
             ? _controller.requestNotificationPermission()
             : const NotificationCaptureBridge().requestPermission(),
+        onOpenBatteryOptSettings: live
+            ? () => _controller.openBatteryOptimizationSettings()
+            : null,
+        onOpenAutostartSettings:
+            live ? () => _controller.openAutostartSettings() : null,
+        onRefreshAutoCaptureStatus: live
+            ? () async {
+                await _controller.refreshNotificationPermission();
+                final latest = ref.read(sakutaControllerProvider);
+                return (
+                  notifGranted: latest.notificationPermissionGranted,
+                  batteryDisabled: latest.batteryOptimizationIgnored,
+                );
+              }
+            : null,
         onInstallWidget: () => live
             ? _controller.pinHomeWidget()
             : const HomeWidgetService().requestPinWidget(),
@@ -697,7 +876,32 @@ class _MainShellState extends ConsumerState<MainShell> {
             : null,
         initialDailyReminderEnabled: appState.dailyReminderEnabled,
         onDailyReminderChanged: live
-            ? (val) => unawaited(_controller.setDailyReminderEnabled(val))
+            ? (val) {
+                unawaited(_controller.setDailyReminderEnabled(val));
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      margin: const EdgeInsets.fromLTRB(24, 0, 24, 96),
+                      backgroundColor:
+                          val ? AppColors.safeGreen : AppColors.textPrimary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      content: Text(
+                        val
+                            ? 'Pengingat catat harian aktif setiap pukul 20:00.'
+                            : 'Pengingat catat harian dinonaktifkan.',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  );
+              }
             : null,
       ),
     ];

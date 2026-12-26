@@ -126,10 +126,14 @@ class PresetsScreen extends StatefulWidget {
   const PresetsScreen({
     super.key,
     required this.initialPresets,
+    this.availableCategories,
+    this.availableWallets,
     this.onPresetsChanged,
   });
 
   final List<QuickPresetItem> initialPresets;
+  final List<QuickCategoryOption>? availableCategories;
+  final List<String>? availableWallets;
   final ValueChanged<List<QuickPresetItem>>? onPresetsChanged;
 
   @override
@@ -162,7 +166,11 @@ class _PresetsScreenState extends State<PresetsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: AppColors.textPrimary.withValues(alpha: 0.35),
-      builder: (_) => _PresetEditorSheet(existing: existing),
+      builder: (_) => _PresetEditorSheet(
+        existing: existing,
+        availableCategories: widget.availableCategories,
+        availableWallets: widget.availableWallets,
+      ),
     );
 
     if (saved == null || !mounted) return;
@@ -470,9 +478,15 @@ class _PresetCard extends StatelessWidget {
 }
 
 class _PresetEditorSheet extends StatefulWidget {
-  const _PresetEditorSheet({this.existing});
+  const _PresetEditorSheet({
+    this.existing,
+    this.availableCategories,
+    this.availableWallets,
+  });
 
   final QuickPresetItem? existing;
+  final List<QuickCategoryOption>? availableCategories;
+  final List<String>? availableWallets;
 
   @override
   State<_PresetEditorSheet> createState() => _PresetEditorSheetState();
@@ -485,6 +499,17 @@ class _PresetEditorSheetState extends State<_PresetEditorSheet> {
   late String _walletName;
   late IconData _icon;
 
+  List<QuickCategoryOption> get _catChoices =>
+      widget.availableCategories != null &&
+              widget.availableCategories!.isNotEmpty
+          ? widget.availableCategories!
+          : defaultExpenseCategories;
+
+  List<String> get _walletOptions =>
+      widget.availableWallets != null && widget.availableWallets!.isNotEmpty
+          ? widget.availableWallets!
+          : _walletChoices;
+
   @override
   void initState() {
     super.initState();
@@ -493,8 +518,8 @@ class _PresetEditorSheetState extends State<_PresetEditorSheet> {
     _amountController = TextEditingController(
       text: item != null ? 'Rp ${formatThousands(item.amount)}' : '',
     );
-    _categoryName = item?.categoryName ?? defaultExpenseCategories.first.name;
-    _walletName = item?.walletName ?? 'Tunai';
+    _categoryName = item?.categoryName ?? _catChoices.first.name;
+    _walletName = item?.walletName ?? _walletOptions.first;
     _icon = item?.icon ?? _presetIconChoices.first;
   }
 
@@ -744,7 +769,7 @@ class _PresetEditorSheetState extends State<_PresetEditorSheet> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: defaultExpenseCategories.map((cat) {
+                children: _catChoices.map((cat) {
                   final isSelected = _categoryName == cat.name;
                   return _SelectableChip(
                     label: cat.name,
@@ -767,7 +792,7 @@ class _PresetEditorSheetState extends State<_PresetEditorSheet> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: _walletChoices.map((wallet) {
+                children: _walletOptions.map((wallet) {
                   return _SelectableChip(
                     label: wallet,
                     selected: _walletName == wallet,

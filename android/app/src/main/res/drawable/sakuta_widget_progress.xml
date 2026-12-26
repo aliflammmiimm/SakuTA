@@ -4,6 +4,9 @@
         <shape android:shape="rectangle">
             <corners android:radius="999dp" />
             <solid android:color="#FAF8F0" />
+            <stroke
+                android:width="0.8dp"
+                android:color="#C4D1DC" />
         </shape>
     </item>
     <item android:id="@android:id/progress">

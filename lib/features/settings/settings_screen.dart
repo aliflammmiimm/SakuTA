@@ -6,6 +6,7 @@ import '../../core/theme/mascot_widget.dart';
 import '../../core/theme/wavy_divider.dart';
 import '../../core/utils/formatters.dart';
 import '../../shared/widgets/saku_toggle_switch.dart';
+import '../home/models/sample_transaction.dart';
 import 'auto_capture_status_screen.dart';
 import 'categories_screen.dart';
 import 'presets_screen.dart';
@@ -22,11 +23,18 @@ class SettingsScreen extends StatefulWidget {
     this.onPresetsChanged,
     this.categories,
     this.onCategoriesChanged,
+    this.availableWalletNames,
     this.onSimulateQrisCapture,
     this.onExportCsv,
+    this.onBackupJson,
+    this.onRestoreJson,
     this.onRequestNotificationAccess,
+    this.onOpenBatteryOptSettings,
+    this.onOpenAutostartSettings,
+    this.onRefreshAutoCaptureStatus,
     this.onInstallWidget,
     this.initialNotifAccessGranted = true,
+    this.initialBatteryOptDisabled = false,
     this.liveRemainingToday = 35000,
     this.liveDailyAllowance = 77000,
     this.liveWidgetShowCash = true,
@@ -42,11 +50,19 @@ class SettingsScreen extends StatefulWidget {
   final ValueChanged<List<QuickPresetItem>>? onPresetsChanged;
   final List<CategoryItem>? categories;
   final ValueChanged<List<CategoryItem>>? onCategoriesChanged;
+  final List<String>? availableWalletNames;
   final VoidCallback? onSimulateQrisCapture;
   final Future<void> Function()? onExportCsv;
+  final Future<void> Function()? onBackupJson;
+  final Future<int?> Function()? onRestoreJson;
   final Future<bool> Function()? onRequestNotificationAccess;
+  final Future<bool> Function()? onOpenBatteryOptSettings;
+  final Future<bool> Function()? onOpenAutostartSettings;
+  final Future<({bool notifGranted, bool batteryDisabled})> Function()?
+      onRefreshAutoCaptureStatus;
   final Future<bool> Function()? onInstallWidget;
   final bool initialNotifAccessGranted;
+  final bool initialBatteryOptDisabled;
   final int liveRemainingToday;
   final int liveDailyAllowance;
   final bool liveWidgetShowCash;
@@ -96,7 +112,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       MaterialPageRoute<void>(
         builder: (_) => AutoCaptureStatusScreen(
           initialNotifAccessGranted: widget.initialNotifAccessGranted,
+          initialBatteryOptDisabled: widget.initialBatteryOptDisabled,
           onRequestNotificationAccess: widget.onRequestNotificationAccess,
+          onOpenBatteryOptSettings: widget.onOpenBatteryOptSettings,
+          onOpenAutostartSettings: widget.onOpenAutostartSettings,
+          onRefreshStatus: widget.onRefreshAutoCaptureStatus,
           onSimulateQrisCapture: widget.onSimulateQrisCapture,
         ),
       ),
@@ -126,6 +146,329 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showSoonMessage('Ekspor Data (CSV / Excel)');
   }
 
+  Future<void> _openBackupRestoreSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.textPrimary.withValues(alpha: 0.35),
+      builder: (sheetCtx) {
+        final bottomPad = MediaQuery.of(sheetCtx).padding.bottom;
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(
+                top: BorderSide(color: AppColors.border, width: 1),
+                left: BorderSide(color: AppColors.border, width: 1),
+                right: BorderSide(color: AppColors.border, width: 1),
+              ),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              24,
+              10,
+              24,
+              bottomPad > 0 ? bottomPad + 12 : 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.waveBorder,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Backup & Restore Data',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Material(
+                      color: AppColors.inputFill,
+                      shape: const CircleBorder(
+                        side: BorderSide(color: AppColors.border, width: 1),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => Navigator.of(sheetCtx).pop(),
+                        child: const SizedBox(
+                          width: 34,
+                          height: 34,
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const WavyDivider(
+                  height: 10,
+                  amplitude: 1.8,
+                  cycles: 5.0,
+                  strokeWidth: 1.2,
+                  color: AppColors.waveBorder,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Cadangkan seluruh dompet, kategori, aturan merchant, preset, siklus budget, dan riwayat transaksi ke satu file JSON lokal (100% offline).',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: Material(
+                    color: AppColors.primary,
+                    shape: const StadiumBorder(
+                      side: BorderSide(
+                        color: AppColors.primaryBorder,
+                        width: 1,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () async {
+                        Navigator.of(sheetCtx).pop();
+                        if (widget.onBackupJson != null) {
+                          try {
+                            await widget.onBackupJson!();
+                          } catch (_) {
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                SnackBar(
+                                  behavior: SnackBarBehavior.floating,
+                                  margin:
+                                      const EdgeInsets.fromLTRB(24, 0, 24, 96),
+                                  backgroundColor: AppColors.alertCoral,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  content: const Text(
+                                    'Gagal membuat file backup JSON.',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              );
+                          }
+                        } else {
+                          _showSoonMessage('Backup JSON');
+                        }
+                      },
+                      child: const Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.cloud_upload_outlined,
+                              size: 18,
+                              color: AppColors.textPrimary,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Buat & Bagikan Backup (JSON)',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: Material(
+                    color: AppColors.inputFill,
+                    shape: const StadiumBorder(
+                      side: BorderSide(color: AppColors.waveBorder, width: 1.1),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () async {
+                        Navigator.of(sheetCtx).pop();
+                        await _confirmAndRestore();
+                      },
+                      child: const Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.restore_rounded,
+                              size: 18,
+                              color: AppColors.textPrimary,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Pulihkan dari Backup (JSON)',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmAndRestore() async {
+    if (widget.onRestoreJson == null) {
+      _showSoonMessage('Restore JSON');
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: AppColors.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: AppColors.border, width: 1),
+        ),
+        title: const Text(
+          'Pulihkan Data Backup?',
+          style: TextStyle(
+            fontSize: 16.5,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        content: const Text(
+          'Seluruh data di HP saat ini akan diganti dengan isi file backup JSON yang kamu pilih.',
+          style: TextStyle(
+            fontSize: 13,
+            color: AppColors.textSecondary,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text(
+              'Pilih File',
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    try {
+      final restoredCount = await widget.onRestoreJson!();
+      if (restoredCount == null || !mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(24, 0, 24, 96),
+            backgroundColor: AppColors.safeGreen,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            content: Text(
+              'Backup berhasil dipulihkan ($restoredCount transaksi).',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        );
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(24, 0, 24, 96),
+            backgroundColor: AppColors.alertCoral,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            content: Text(
+              e.message,
+              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            ),
+          ),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(24, 0, 24, 96),
+            backgroundColor: AppColors.alertCoral,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            content: const Text(
+              'Gagal memulihkan file backup JSON.',
+              style: TextStyle(color: Colors.white, fontSize: 13),
+            ),
+          ),
+        );
+    }
+  }
+
   void _openCategories() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -138,10 +481,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _openPresets() {
+    final expCats = widget.categories
+        ?.where((c) => c.type == CategoryType.expense)
+        .map(
+          (c) => QuickCategoryOption(
+            name: c.name,
+            icon: c.icon,
+            tintColor: c.tintColor,
+          ),
+        )
+        .toList(growable: false);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PresetsScreen(
           initialPresets: widget.presets ?? buildDefaultQuickPresets(),
+          availableCategories: expCats,
+          availableWallets: widget.availableWalletNames,
           onPresetsChanged: widget.onPresetsChanged,
         ),
       ),
@@ -428,6 +783,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             color: AppColors.textSecondary,
                           ),
                           onTap: _handleExportCsv,
+                        ),
+                        _SettingsMenuTile(
+                          title: 'Backup & Restore (JSON)',
+                          subtitle: 'Cadangkan & pulihkan seluruh data lokal',
+                          trailing: const Icon(
+                            Icons.sync_rounded,
+                            size: 20,
+                            color: AppColors.textSecondary,
+                          ),
+                          onTap: _openBackupRestoreSheet,
                         ),
                       ],
                     ),

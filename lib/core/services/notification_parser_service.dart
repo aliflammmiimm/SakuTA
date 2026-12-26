@@ -233,6 +233,31 @@ class NotificationParserService {
     ),
   ];
 
+  /// Mengecek apakah notifikasi hasil parsing merupakan duplikat dari
+  /// transaksi yang baru saja tercatat (mencegah double-capture saat
+  /// e-wallet/m-banking memperbarui notifikasi yang sama dalam hitungan detik).
+  static bool isDuplicateNotification({
+    required ParsedNotificationResult candidate,
+    required List<TransactionRecord> recentTransactions,
+    Duration window = const Duration(seconds: 60),
+    DateTime? now,
+  }) {
+    final refTime = now ?? DateTime.now();
+    final candidateMerchant = candidate.merchantName.trim().toLowerCase();
+
+    for (final tx in recentTransactions) {
+      final elapsed = refTime.difference(tx.createdAt).abs();
+      if (elapsed > window) continue;
+      if (tx.walletId == candidate.walletId &&
+          tx.type == candidate.type &&
+          tx.amount == candidate.amount &&
+          tx.merchantName.trim().toLowerCase() == candidateMerchant) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   ParsedNotificationResult? parse({
     required String packageName,
     required String title,
